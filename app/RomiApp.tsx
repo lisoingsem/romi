@@ -97,7 +97,7 @@ export function RomiApp() {
     setEditedOutput(nextResult.output);
     if (nextResult.output) rememberHistory(nextResult);
 
-    if (MODEL_ENABLED && nextResult.source === "preview" && nextResult.input) {
+    if (MODEL_ENABLED && nextResult.source === "unavailable" && nextResult.input) {
       const modelResults = await requestModel([nextResult.input]);
       if (modelResults?.[0]) {
         nextResult = { ...nextResult, output: modelResults[0], source: "model", alternatives: [] };
@@ -114,13 +114,13 @@ export function RomiApp() {
     setBatchResults(next);
     if (next.length) notify(`${next.length} ${next.length === 1 ? "name" : "names"} converted instantly`);
 
-    const needsModel = next.filter((item) => item.source === "preview");
+    const needsModel = next.filter((item) => item.source === "unavailable");
     if (MODEL_ENABLED && needsModel.length) {
       const modelResults = await requestModel(needsModel.map((item) => item.input));
       if (modelResults) {
         let modelIndex = 0;
         next.forEach((item, index) => {
-          if (item.source === "preview") {
+          if (item.source === "unavailable") {
             const output = modelResults[modelIndex++];
             if (output) next[index] = { ...item, output, source: "model", alternatives: [] };
           }
@@ -265,11 +265,11 @@ export function RomiApp() {
                 {inputError || "Instant result · no login · stays on this device"}
               </p>
 
-              <div className={`result-card ${result.output ? "has-result" : ""}`} aria-live="polite">
+              <div className={`result-card ${result.input ? "has-result" : ""}`} aria-live="polite">
                 <div className="result-heading">
                   <div>
                     <span>Latin name</span>
-                    {result.output && <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "reference" ? "Known spelling" : result.source === "model" ? "CADT model" : "Rule suggestion — review"}</span>}
+                    {result.input && <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "reference" ? "Known spelling" : result.source === "model" ? "CADT model" : "No confirmed spelling"}</span>}
                   </div>
                   <button className="text-button" onClick={() => copyText(editedOutput)} disabled={!editedOutput}>Copy name</button>
                 </div>
@@ -278,7 +278,7 @@ export function RomiApp() {
                   value={editedOutput}
                   onChange={(event) => setEditedOutput(event.target.value)}
                   aria-label="Latin name result; edit to set your preferred spelling"
-                  placeholder="Latin spelling appears here"
+                  placeholder={result.source === "unavailable" && result.input ? "Enter the official Latin spelling" : "Latin spelling appears here"}
                 />
                 {result.alternatives.length > 0 && (
                   <div className="alternative-spellings" aria-label="Alternative spellings">
@@ -294,8 +294,8 @@ export function RomiApp() {
                   </div>
                 )}
                 <div className="result-actions">
-                  <p>{result.output ? "Personal spellings differ. For official use, match the person's ID or passport." : "Type a Khmer name to see the result instantly."}</p>
-                  {result.output && (
+                  <p>{!result.input ? "Type a Khmer name to see the result instantly." : result.source === "unavailable" ? "Not found in the confirmed list. Enter the spelling from the person's ID or passport—ROMI will not guess." : "Personal spellings differ. For official use, match the person's ID or passport."}</p>
+                  {result.input && (
                     <div>
                       {result.source === "approved" && <button className="quiet-button" onClick={clearCorrection}>Reset</button>}
                       <button className="save-button" onClick={saveCorrection} disabled={!editedOutput.trim()}>Save this spelling</button>
@@ -336,7 +336,7 @@ export function RomiApp() {
                       <div className="result-row" role="row" key={`${item.input}-${index}`}>
                         <span role="cell" lang="km">{item.input}</span>
                         <span aria-hidden="true">→</span>
-                        <strong role="cell">{item.output}</strong>
+                        <strong role="cell">{item.output || "— Not confirmed"}</strong>
                       </div>
                     ))}
                   </div>

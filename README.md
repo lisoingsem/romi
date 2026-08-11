@@ -2,7 +2,7 @@
 
 ROMI is a private-first Khmer name romanization workspace. It supports one-name and batch conversion, editable results, device-local preferred spellings, recent history, copy, and CSV export.
 
-The web app works immediately with a clearly labelled preview engine. When the optional Python service is configured, requests use the CADT/IDRI-LAB `khnlp` CRF model automatically; approved device-local spellings still take precedence.
+The web app returns confirmed/reference spellings and never invents a fallback spelling. When the optional Python service is configured, unknown names can use the CADT/IDRI-LAB `khnlp` CRF model; approved device-local spellings always take precedence.
 
 ## Run the web app
 
@@ -33,4 +33,3 @@ npm run lint
 ## Privacy
 
 Without the model service, conversion and correction history stay in the browser. When a model service is configured, names are sent to that service for inference; production deployments should disable request-body logs and document retention policy.
-

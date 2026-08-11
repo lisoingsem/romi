@@ -21,7 +21,7 @@ test("normalizes whitespace and converts known name components", () => {
   });
 });
 
-test("lets an approved full-name spelling override the preview", () => {
+test("lets an approved full-name spelling override the reference", () => {
   const result = romanizeName("សុវណ្ណ ដារ៉ា", { "សុវណ្ណ ដារ៉ា": "Sovann Darah" });
   assert.equal(result.output, "Sovann Darah");
   assert.equal(result.source, "approved");
@@ -49,10 +49,10 @@ test("fixes the reported name and offers its documented alternative", () => {
   });
 });
 
-test("uses contextual rules instead of character-by-character fallback", () => {
+test("does not guess when a spelling is not confirmed", () => {
   const result = romanizeName("កុមារ");
-  assert.equal(result.output, "Komear");
-  assert.equal(result.source, "preview");
+  assert.equal(result.output, "");
+  assert.equal(result.source, "unavailable");
 });
 
 test("uses SEM for the documented Khmer family name", () => {

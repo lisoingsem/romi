@@ -18,7 +18,8 @@ The key product principle is that romanization is a suggestion, not identity tru
 - A user can edit and remember their preferred full-name spelling.
 - A user can convert up to 100 newline-separated names and export UTF-8 CSV.
 - Khmer input, mixed spacing, empty input, and non-Khmer input produce predictable behavior.
-- The product accurately states which engine produced a result: user-approved, CADT model, or preview fallback.
+- The product accurately states which source produced a result: user-approved,
+  confirmed reference, or the optional CADT model.
 - No paid LLM or third-party name API is required.
 
 ## 2. What was verified
@@ -40,9 +41,9 @@ The 2017 research reports 7,658 aligned name-romanization instances and 0.99 gra
 - Responsive ROMI brand and landing experience.
 - One-name conversion with Unicode NFC normalization and whitespace cleanup.
 - Clear rejection of Latin-only input.
-- Curated preview dictionary for common Cambodian name components.
-- Context-aware offline fallback ported from NICT's MIT-licensed `khmeroma`
-  empirical rules, including consonant series, dependent vowels, and stacks.
+- Curated reference dictionary for common Cambodian name components.
+- No generated browser fallback: unknown names remain blank and ask for the
+  spelling shown on the person's ID or passport.
 - Reference spellings and visible alternatives for names with established
   variants; for example `សៀង លក្ខិណា` → `Sieng Leakhena`, with `Seang
   Leakhena` offered as an alternative.
@@ -59,7 +60,8 @@ The 2017 research reports 7,658 aligned name-romanization instances and 0.99 gra
 - Same-origin `/api/romanize` proxy with validation, an eight-second timeout, and safe upstream errors.
 - Optional FastAPI inference service that loads the model once and accepts one or many names.
 - A Python 3.8 container isolates the model's legacy dependency pins.
-- Automatic fallback: approved spelling → connected model → local preview engine.
+- Lookup order: approved spelling → confirmed reference → connected model. If
+  none exists, ROMI does not guess.
 - No model binary or personal-name data committed to source control.
 
 ## 4. Production architecture
@@ -71,7 +73,7 @@ Browser
        ↓
 Web app /api/romanize
   ├─ model configured → Python inference service → khnlp CRF → model.bin
-  └─ unavailable/error → browser preview engine
+  └─ unavailable/error → ask for the person's official spelling
 
 Optional later:
 Authenticated correction submission → moderation queue → approved shared dictionary
@@ -141,14 +143,14 @@ Include at least:
 - Cap payload size, line count, and character count (already enforced at the app boundary).
 - Keep the pickled model immutable and load only a trusted, checksum-verified file. Python pickle is code-execution capable; never accept a model upload from users.
 - Run the model container as a non-root user in production and scan its legacy dependencies.
-- Add uptime, latency, error-rate, and fallback-rate monitoring without recording raw names.
+- Add uptime, latency, error-rate, and unknown-name-rate monitoring without recording raw names.
 
 ## 8. Delivery phases
 
 ### Phase 0 — completed in this repository
 
 - Product identity and responsive converter.
-- Local preview engine.
+- Confirmed local reference lookup with no generated fallback.
 - Preferred spelling memory, history, batch, copy, and CSV.
 - Model proxy and isolated FastAPI service.
 - Build tests, metadata, social card, and implementation documentation.

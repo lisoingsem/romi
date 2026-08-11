@@ -1,6 +1,4 @@
-import { romanizeKhmerWithRules } from "./khmeroma.ts";
-
-export type RomanizationSource = "approved" | "verified" | "reference" | "model" | "preview";
+export type RomanizationSource = "approved" | "verified" | "reference" | "model" | "unavailable";
 
 export type RomanizationResult = {
   input: string;
@@ -64,21 +62,13 @@ export function containsKhmer(value: string): boolean {
   return /[\u1780-\u17ff]/u.test(value);
 }
 
-function titleCase(value: string): string {
-  return value
-    .split(" ")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(" ");
-}
-
 export function romanizeName(
   rawInput: string,
   corrections: Record<string, string> = {},
 ): RomanizationResult {
   const input = normalizeKhmerName(rawInput);
   if (!input) {
-    return { input: "", output: "", source: "preview", recognizedParts: 0, totalParts: 0, alternatives: [] };
+    return { input: "", output: "", source: "unavailable", recognizedParts: 0, totalParts: 0, alternatives: [] };
   }
 
   if (corrections[input]) {
@@ -105,7 +95,7 @@ export function romanizeName(
 
   const parts = input.split(" ");
   let recognizedParts = 0;
-  const candidates = parts.map((part) => {
+  const candidates = parts.map((part): string[] | null => {
     if (REFERENCE_SPELLINGS[part]) {
       recognizedParts += 1;
       const spelling = REFERENCE_SPELLINGS[part];
@@ -115,20 +105,32 @@ export function romanizeName(
       recognizedParts += 1;
       return [NAME_DICTIONARY[part]];
     }
-    return [titleCase(romanizeKhmerWithRules(part))];
+    return null;
   });
 
-  const output = candidates.map(([primary]) => primary).join(" ");
-  const alternatives = candidates.flatMap((partCandidates, partIndex) =>
+  if (candidates.some((partCandidates) => partCandidates === null)) {
+    return {
+      input,
+      output: "",
+      source: "unavailable",
+      recognizedParts,
+      totalParts: parts.length,
+      alternatives: [],
+    };
+  }
+
+  const knownCandidates = candidates as string[][];
+  const output = knownCandidates.map(([primary]) => primary).join(" ");
+  const alternatives = knownCandidates.flatMap((partCandidates, partIndex) =>
     partCandidates.slice(1).map((alternative) =>
-      candidates.map(([primary], index) => index === partIndex ? alternative : primary).join(" "),
+      knownCandidates.map(([primary], index) => index === partIndex ? alternative : primary).join(" "),
     ),
   ).filter((alternative) => alternative !== output).slice(0, 3);
 
   return {
     input,
     output,
-    source: recognizedParts === parts.length ? "reference" : "preview",
+    source: "reference",
     recognizedParts,
     totalParts: parts.length,
     alternatives,

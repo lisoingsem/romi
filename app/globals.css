@@ -230,7 +230,7 @@ button { color: inherit; }
 .result-heading > div { display: flex; align-items: center; gap: 10px; }
 .result-heading span:first-child { color: var(--muted); font-size: .7rem; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
 .source-badge { border-radius: 99px; padding: 4px 7px; font-size: .62rem; font-weight: 800; }
-.source-badge.preview { background: #e9eddf; color: #526040; }
+.source-badge.unavailable { background: #f1e7df; color: #7d4934; }
 .source-badge.model { background: #dfeaf1; color: #28536c; }
 .source-badge.approved { background: #ffe5e0; color: #a23522; }
 .source-badge.verified { background: #e1efe3; color: #296238; }
