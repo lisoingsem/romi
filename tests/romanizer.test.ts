@@ -1,11 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-
-import {
-  romanizeWithModelData,
-  type BrowserCrfModel,
-} from "../app/modelRomanizer.ts";
 
 import {
   containsKhmer,
@@ -19,13 +13,6 @@ import {
   safeGetStorage,
   safeSetStorage,
 } from "../app/romanizer.ts";
-
-const model = JSON.parse(
-  readFileSync(
-    new URL("../public/models/khnlp-romanizer.json", import.meta.url),
-    "utf8"
-  )
-) as BrowserCrfModel;
 
 test("normalizes whitespace and zero-width format characters", () => {
   assert.equal(normalizeKhmerName("  សុខ \u200B  វិសាល  "), "សុខ វិសាល");
@@ -43,15 +30,6 @@ test("lets a device-approved personal spelling override the model", () => {
   });
   assert.equal(result.output, "Sovann Darah");
   assert.equal(result.source, "approved");
-});
-
-test("runs the pure CADT CRF model for arbitrary names without fallback dictionaries", () => {
-  assert.equal(model.format, "romi-khnlp-crf-v1");
-  assert.ok(Object.keys(model.state).length > 1_000);
-  assert.equal(romanizeWithModelData(model, "សុខ វិសាល"), "Sok Visal");
-  assert.equal(romanizeWithModelData(model, "កុមារ"), "Komar");
-  assert.equal(romanizeWithModelData(model, "កក់ថន តុលា"), "Korkkthorn Tola");
-  assert.equal(romanizeWithModelData(model, "សៀង លក្ខិណា"), "Sieng Leakhena");
 });
 
 test("detects Khmer, caps batches, and emits safe CSV", () => {

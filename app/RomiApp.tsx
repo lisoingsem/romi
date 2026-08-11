@@ -1,19 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   containsKhmer,
-  escapeCsvField,
   lookupApprovedSpelling,
   normalizeKhmerName,
-  parseBatchNames,
   safeGetStorage,
   safeSetStorage,
   type RomanizationResult,
 } from "./romanizer";
-import { romanizeWithModel } from "./modelRomanizer";
 
-type Mode = "single" | "batch";
+
 
 const CORRECTIONS_KEY = "romi-corrections-v1";
 const HISTORY_KEY = "romi-history-v1";
@@ -23,26 +20,29 @@ type HistoryItem = { input: string; output: string; createdAt: string };
 const examples = ["សែម លីស័ង", "សុខ វិសាល", "សុវណ្ណ ដារ៉ា", "ចាន់ ស្រី"];
 
 export function RomiApp() {
-  const [mode, setMode] = useState<Mode>("single");
   const [input, setInput] = useState("");
-  const [batchInput, setBatchInput] = useState("");
-  const [corrections, setCorrections] = useState<Record<string, string>>(() =>
-    safeGetStorage(CORRECTIONS_KEY, {})
-  );
-  const [history, setHistory] = useState<HistoryItem[]>(() =>
-    safeGetStorage(HISTORY_KEY, [])
-  );
+  const [corrections, setCorrections] = useState<Record<string, string>>({});
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [hasMounted, setHasMounted] = useState(false);
   const [result, setResult] = useState<RomanizationResult>(() =>
     lookupApprovedSpelling("")
   );
   const [editedOutput, setEditedOutput] = useState("");
-  const [batchResults, setBatchResults] = useState<RomanizationResult[]>([]);
   const [isConverting, setIsConverting] = useState(false);
-  const [isBatchConverting, setIsBatchConverting] = useState(false);
   const [message, setMessage] = useState("");
 
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load localStorage after hydration to avoid SSR mismatch
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      setCorrections(safeGetStorage(CORRECTIONS_KEY, {}));
+      setHistory(safeGetStorage(HISTORY_KEY, []));
+      setHasMounted(true);
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   // Cleanup timers on unmount
   useEffect(
@@ -58,10 +58,6 @@ export function RomiApp() {
       ? "Enter a name using Khmer script."
       : "";
 
-  const batchCount = useMemo(
-    () => parseBatchNames(batchInput).length,
-    [batchInput]
-  );
 
   function notify(text: string) {
     setMessage(text);
@@ -106,17 +102,21 @@ export function RomiApp() {
 
     setIsConverting(true);
     try {
-      const output = await romanizeWithModel(cleanInput);
-      const modelResult: RomanizationResult = {
-        input: cleanInput,
-        output,
-        source: "model",
-      };
-      setResult(modelResult);
-      setEditedOutput(output);
-      rememberHistory(modelResult);
+      const response = await fetch(`/api/romanize?text=${encodeURIComponent(cleanInput)}`);
+      if (response.ok) {
+        const data = (await response.json()) as { output?: string; options?: string[] };
+        const modelResult: RomanizationResult = {
+          input: cleanInput,
+          output: data.output || "",
+          source: "model",
+          options: data.options || [],
+        };
+        setResult(modelResult);
+        setEditedOutput(data.output || "");
+        rememberHistory(modelResult);
+      }
     } catch {
-      notify("The trained model could not load. Please try again.");
+      notify("Romanization service unavailable.");
     } finally {
       setIsConverting(false);
     }
@@ -150,32 +150,7 @@ export function RomiApp() {
     if (containsKhmer(value)) {
       debounceTimer.current = setTimeout(() => {
         void convertSingle(value, corrections);
-      }, 350);
-    }
-  }
-
-  async function convertBatch() {
-    const names = parseBatchNames(batchInput);
-    if (!names.length) return;
-    setIsBatchConverting(true);
-    try {
-      const next = await Promise.all(
-        names.map(async (name): Promise<RomanizationResult> => {
-          const localResult = lookupApprovedSpelling(name, corrections);
-          if (localResult.source === "approved") return localResult;
-          return {
-            input: name,
-            output: await romanizeWithModel(name),
-            source: "model",
-          };
-        })
-      );
-      setBatchResults(next);
-      notify(`${next.length} ${next.length === 1 ? "name" : "names"} converted`);
-    } catch {
-      notify("The trained model could not load. Please try again.");
-    } finally {
-      setIsBatchConverting(false);
+      }, 650);
     }
   }
 
@@ -221,32 +196,7 @@ export function RomiApp() {
     notify("Preferred spelling removed");
   }
 
-  function downloadCsv() {
-    if (!batchResults.length) return;
-    const rows = [
-      '"Khmer name","Latin name","Source"',
-      ...batchResults.map((item) =>
-        [
-          escapeCsvField(item.input),
-          escapeCsvField(item.output),
-          escapeCsvField(item.source),
-        ].join(",")
-      ),
-    ];
-    const blob = new Blob(["\uFEFF" + rows.join("\n")], {
-      type: "text/csv;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "romi-names.csv";
-    anchor.click();
-    URL.revokeObjectURL(url);
-    notify("CSV downloaded");
-  }
-
   function chooseExample(name: string) {
-    setMode("single");
     setInput(name);
     void convertSingle(name);
   }
@@ -257,9 +207,6 @@ export function RomiApp() {
         <a className="wordmark" href="#top" aria-label="ROMI home">
           ROMI<span>.</span>
         </a>
-        <div className="status-pill">
-          <span aria-hidden="true" /> Public · no login
-        </div>
         <a className="about-link" href="#how-it-works">
           How it works <span>↘</span>
         </a>
@@ -297,32 +244,9 @@ export function RomiApp() {
               <p className="kicker">Khmer → Latin</p>
               <h2 id="converter-title">Type your name.</h2>
             </div>
-            <span className="step-number">01</span>
           </div>
 
-          <div className="tabs" role="tablist" aria-label="Conversion mode">
-            <button
-              role="tab"
-              type="button"
-              aria-selected={mode === "single"}
-              className={mode === "single" ? "active" : ""}
-              onClick={() => setMode("single")}
-            >
-              One name
-            </button>
-            <button
-              role="tab"
-              type="button"
-              aria-selected={mode === "batch"}
-              className={mode === "batch" ? "active" : ""}
-              onClick={() => setMode("batch")}
-            >
-              Many names <span>up to 100</span>
-            </button>
-          </div>
-
-          {mode === "single" ? (
-            <div className="single-panel" role="tabpanel">
+          <div className="single-panel">
               <label className="field-label" htmlFor="khmer-name">
                 Khmer name · ឈ្មោះខ្មែរ <span>{Array.from(input).length}/80</span>
               </label>
@@ -353,13 +277,11 @@ export function RomiApp() {
                   {!isConverting && <span aria-hidden="true">→</span>}
                 </button>
               </div>
-              <p
-                className={inputError ? "input-help error" : "input-help"}
-                id={inputError ? "input-error" : "input-hint"}
-              >
-                {inputError ||
-                  "Trained CADT model · no login · runs on this device"}
-              </p>
+              {inputError && (
+                <p className="input-help error" id="input-error">
+                  {inputError}
+                </p>
+              )}
 
               <div
                 className={`result-card ${result.input ? "has-result" : ""}`}
@@ -368,15 +290,6 @@ export function RomiApp() {
                 <div className="result-heading">
                   <div>
                     <span>Latin name</span>
-                    {result.input && (
-                      <span className={`source-badge ${result.source}`}>
-                        {result.source === "approved"
-                          ? "Your spelling"
-                          : result.source === "model"
-                          ? "CADT model"
-                          : "Ready"}
-                      </span>
-                    )}
                   </div>
                   <button
                     type="button"
@@ -392,18 +305,27 @@ export function RomiApp() {
                   value={editedOutput}
                   onChange={(event) => setEditedOutput(event.target.value)}
                   aria-label="Latin name result; edit to set your preferred spelling"
-                  placeholder={
-                    result.source === "unavailable" && result.input
-                      ? "Press Convert"
-                      : "Latin spelling appears here"
-                  }
+                  placeholder="Latin spelling appears here"
                 />
+                {result.options && result.options.length > 1 && (
+                  <div className="alternatives-strip" aria-label="Suggested spellings">
+                    <span className="alt-label">Suggested spellings:</span>
+                    {result.options.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        className={`alt-chip ${editedOutput === opt ? "active" : ""}`}
+                        onClick={() => setEditedOutput(opt)}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="result-actions">
                   <p>
                     {!result.input
-                      ? "Type a Khmer name, then run the trained model."
-                      : result.source === "unavailable"
-                      ? "Ready to run the trained name model—there are no predefined names or fallback rules."
+                      ? "Type a Khmer name to convert."
                       : "Personal spellings differ. For official use, match the person's ID or passport."}
                   </p>
                   {result.input && (
@@ -428,99 +350,9 @@ export function RomiApp() {
                     </div>
                   )}
                 </div>
-              </div>
             </div>
-          ) : (
-            <div className="batch-panel" role="tabpanel">
-              <label className="field-label" htmlFor="batch-names">
-                One Khmer name per line <span>{batchCount}/100</span>
-              </label>
-              <textarea
-                id="batch-names"
-                lang="km"
-                value={batchInput}
-                onChange={(event) => setBatchInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                    void convertBatch();
-                  }
-                }}
-                spellCheck={false}
-                placeholder={"សុខ វិសាល\nសុវណ្ណ ដារ៉ា\nចាន់ ស្រី"}
-              />
-              <div className="batch-toolbar">
-                <p>One name per line · ⌘ + Enter</p>
-                <button
-                  type="button"
-                  className="convert-button"
-                  onClick={() => void convertBatch()}
-                  disabled={!batchCount || isBatchConverting}
-                >
-                  {isBatchConverting ? "Converting…" : "Convert all"}{" "}
-                  {!isBatchConverting && <span>→</span>}
-                </button>
-              </div>
-              {batchResults.length > 0 && (
-                <div className="batch-results" aria-live="polite">
-                  <div className="batch-results-head">
-                    <strong>{batchResults.length} results</strong>
-                    <div>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() =>
-                          copyText(
-                            batchResults.map((item) => item.output).join("\n")
-                          )
-                        }
-                      >
-                        Copy all
-                      </button>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={downloadCsv}
-                      >
-                        Download CSV
-                      </button>
-                    </div>
-                  </div>
-                  <div
-                    className="result-table"
-                    role="table"
-                    aria-label="Romanized names"
-                  >
-                    {batchResults.map((item, index) => (
-                      <div
-                        className="result-row"
-                        role="row"
-                        key={`${item.input}-${index}`}
-                      >
-                        <span role="cell" lang="km">
-                          {item.input}
-                        </span>
-                        <span aria-hidden="true">→</span>
-                        <strong role="cell">{item.output}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          </div>
         </section>
-      </section>
-
-      <section className="proof-strip" aria-label="Product principles">
-        <p>
-          <span>01</span> No login
-        </p>
-        <p>
-          <span>02</span> Trained CADT model
-        </p>
-        <p>
-          <span>03</span> You choose the spelling
-        </p>
       </section>
 
       <section className="how" id="how-it-works">
@@ -545,8 +377,8 @@ export function RomiApp() {
             <span>02</span>
             <h3>Check the result</h3>
             <p>
-              Every generated result comes from the trained CADT name
-              model—never a built-in name list or fallback rule.
+              Every generated result comes from the trained FST name
+              transformer model—never a built-in name list or fallback rule.
             </p>
           </article>
           <article>
@@ -566,7 +398,7 @@ export function RomiApp() {
           <h2>Your names, close by.</h2>
         </div>
         <div className="history-list">
-          {history.length ? (
+          {hasMounted && history.length ? (
             history.slice(0, 4).map((item) => (
               <button
                 key={item.input}
@@ -590,7 +422,15 @@ export function RomiApp() {
         </a>
         <p>Khmer names, made readable.</p>
         <p className="footer-note">
-          No login · No paid AI · Device-local corrections
+          Powered by khmer-latin-name-transformer by{" "}
+          <a
+            href="https://github.com/seanghay"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="credit-link"
+          >
+            @seanghay
+          </a>{" "}
         </p>
       </footer>
 

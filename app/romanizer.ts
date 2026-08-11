@@ -4,6 +4,7 @@ export type RomanizationResult = {
   input: string;
   output: string;
   source: RomanizationSource;
+  options?: string[];
 };
 
 /**
@@ -50,40 +51,6 @@ export function lookupApprovedSpelling(
 
 // Alias for backwards compatibility with existing consumers and tests
 export const romanizeName = lookupApprovedSpelling;
-
-/**
- * Generates alternative common Cambodian Latin spelling variations for a given primary romanization.
- */
-export function getSpellingAlternatives(primaryOutput: string): string[] {
-  if (!primaryOutput || !primaryOutput.trim()) return [];
-  const suggestions = new Set<string>();
-
-  const rules: Array<{ from: RegExp; to: string[] }> = [
-    { from: /ah$/i, to: ["eah", "a"] },
-    { from: /areah$/i, to: ["arah", "ara"] },
-    { from: /arah$/i, to: ["areah", "ara"] },
-    { from: /ung$/i, to: ["oung", "ong"] },
-    { from: /oung$/i, to: ["ung", "ong"] },
-    { from: /ong$/i, to: ["ung", "oung"] },
-    { from: /ey$/i, to: ["ei"] },
-    { from: /ei$/i, to: ["ey"] },
-    { from: /ann\b/i, to: ["an"] },
-    { from: /an\b/i, to: ["ann"] },
-    { from: /\bly\b/i, to: ["li"] },
-    { from: /\bli\b/i, to: ["ly"] },
-  ];
-
-  rules.forEach((rule) => {
-    if (rule.from.test(primaryOutput)) {
-      rule.to.forEach((replacement) => {
-        const alt = primaryOutput.replace(rule.from, replacement);
-        if (alt !== primaryOutput) suggestions.add(alt);
-      });
-    }
-  });
-
-  return Array.from(suggestions).slice(0, 4);
-}
 
 /**
  * Splits input lines into distinct normalized Khmer names, capped at maxCount (default 100).
