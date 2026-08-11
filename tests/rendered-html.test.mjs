@@ -22,9 +22,9 @@ test("server-renders the ROMI product shell", async () => {
   const html = await response.text();
   assert.match(html, /<title>ROMI — Your Khmer name, in Latin · ROMI<\/title>/i);
   assert.match(html, /Your Khmer name,/);
-  assert.match(html, /Romanization studio/);
+  assert.match(html, /Khmer → Latin/);
   assert.match(html, /One name/);
-  assert.match(html, /Batch/);
+  assert.match(html, /Many names/);
   assert.match(html, /How it works/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Building your site/i);
 });

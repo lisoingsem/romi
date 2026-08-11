@@ -13,6 +13,7 @@ type Mode = "single" | "batch";
 
 const CORRECTIONS_KEY = "romi-corrections-v1";
 const HISTORY_KEY = "romi-history-v1";
+const MODEL_ENABLED = process.env.NEXT_PUBLIC_ROMI_MODEL_ENABLED === "true";
 
 type HistoryItem = { input: string; output: string; createdAt: string };
 
@@ -20,12 +21,12 @@ const examples = ["សែម លីស៊ុង", "សុខ វិសាល", "
 
 export function RomiApp() {
   const [mode, setMode] = useState<Mode>("single");
-  const [input, setInput] = useState("សុខ វិសាល");
-  const [batchInput, setBatchInput] = useState("សុខ វិសាល\nសុវណ្ណ ដារ៉ា\nចាន់ ស្រី");
+  const [input, setInput] = useState("");
+  const [batchInput, setBatchInput] = useState("");
   const [corrections, setCorrections] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [result, setResult] = useState<RomanizationResult>(() => romanizeName("សុខ វិសាល"));
-  const [editedOutput, setEditedOutput] = useState("Sok Visal");
+  const [result, setResult] = useState<RomanizationResult>(() => romanizeName(""));
+  const [editedOutput, setEditedOutput] = useState("");
   const [batchResults, setBatchResults] = useState<RomanizationResult[]>([]);
   const [message, setMessage] = useState("");
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -39,9 +40,6 @@ export function RomiApp() {
         if (!active) return;
         setCorrections(savedCorrections);
         setHistory(savedHistory);
-        const firstResult = romanizeName("សុខ វិសាល", savedCorrections);
-        setResult(firstResult);
-        setEditedOutput(firstResult.output);
       });
     } catch {
       // A malformed browser value should never stop the converter.
@@ -95,20 +93,29 @@ export function RomiApp() {
 
   async function convertSingle(nextInput = input) {
     let nextResult = romanizeName(nextInput, corrections);
-    if (nextResult.source !== "approved" && nextResult.source !== "verified" && nextResult.input) {
-      const modelResults = await requestModel([nextResult.input]);
-      if (modelResults?.[0]) nextResult = { ...nextResult, output: modelResults[0], source: "model" };
-    }
     setResult(nextResult);
     setEditedOutput(nextResult.output);
     if (nextResult.output) rememberHistory(nextResult);
+
+    if (MODEL_ENABLED && nextResult.source !== "approved" && nextResult.source !== "verified" && nextResult.input) {
+      const modelResults = await requestModel([nextResult.input]);
+      if (modelResults?.[0]) {
+        nextResult = { ...nextResult, output: modelResults[0], source: "model" };
+        setResult(nextResult);
+        setEditedOutput(nextResult.output);
+        rememberHistory(nextResult);
+      }
+    }
   }
 
   async function convertBatch() {
     const names = parseBatch(batchInput);
     const next = names.map((name) => romanizeName(name, corrections));
+    setBatchResults(next);
+    if (next.length) notify(`${next.length} ${next.length === 1 ? "name" : "names"} converted instantly`);
+
     const needsModel = next.filter((item) => item.source !== "approved" && item.source !== "verified");
-    if (needsModel.length) {
+    if (MODEL_ENABLED && needsModel.length) {
       const modelResults = await requestModel(needsModel.map((item) => item.input));
       if (modelResults) {
         let modelIndex = 0;
@@ -118,10 +125,9 @@ export function RomiApp() {
             if (output) next[index] = { ...item, output, source: "model" };
           }
         });
+        setBatchResults([...next]);
       }
     }
-    setBatchResults(next);
-    if (next.length) notify(`${next.length} ${next.length === 1 ? "name" : "names"} converted`);
   }
 
   async function copyText(text: string) {
@@ -192,7 +198,7 @@ export function RomiApp() {
         <div className="hero-copy">
           <p className="eyebrow">ខ្មែរ → Latin</p>
           <h1>Your Khmer name,<br /><em>in Latin.</em></h1>
-          <p className="lede">A fast, private romanization workspace for Cambodian names. Convert, refine, remember.</p>
+          <p className="lede">Type a Khmer name. Get a Latin spelling instantly—without an account.</p>
           <div className="example-list" aria-label="Try an example">
             <span>Try one</span>
             {examples.map((name) => (
@@ -204,8 +210,8 @@ export function RomiApp() {
         <section className="converter" aria-labelledby="converter-title">
           <div className="converter-topline">
             <div>
-              <p className="kicker">Romanization studio</p>
-              <h2 id="converter-title">Make a name travel.</h2>
+              <p className="kicker">Khmer → Latin</p>
+              <h2 id="converter-title">Type your name.</h2>
             </div>
             <span className="step-number">01</span>
           </div>
@@ -222,13 +228,13 @@ export function RomiApp() {
               aria-selected={mode === "batch"}
               className={mode === "batch" ? "active" : ""}
               onClick={() => setMode("batch")}
-            >Batch <span>up to 100</span></button>
+            >Many names <span>up to 100</span></button>
           </div>
 
           {mode === "single" ? (
             <div className="single-panel" role="tabpanel">
               <label className="field-label" htmlFor="khmer-name">
-                Khmer name <span>{Array.from(input).length}/80</span>
+                Khmer name · ឈ្មោះខ្មែរ <span>{Array.from(input).length}/80</span>
               </label>
               <div className={`input-shell ${inputError ? "has-error" : ""}`}>
                 <input
@@ -238,41 +244,46 @@ export function RomiApp() {
                   maxLength={80}
                   spellCheck={false}
                   autoComplete="off"
-                  onChange={(event) => setInput(event.target.value)}
+                  placeholder="ឧ. សែម លីស៊ុង"
+                  onChange={(event) => {
+                    setInput(event.target.value);
+                    setResult(romanizeName(""));
+                    setEditedOutput("");
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") void convertSingle();
                   }}
                   aria-describedby={inputError ? "input-error" : "input-hint"}
                 />
                 <button className="convert-button" onClick={() => void convertSingle()} disabled={!input.trim() || Boolean(inputError)}>
-                  Romanize <span aria-hidden="true">→</span>
+                  Convert <span aria-hidden="true">→</span>
                 </button>
               </div>
               <p className={inputError ? "input-help error" : "input-help"} id={inputError ? "input-error" : "input-hint"}>
-                {inputError || "Press Enter to convert. Your name stays on this device."}
+                {inputError || "Instant result · no login · stays on this device"}
               </p>
 
               <div className={`result-card ${result.output ? "has-result" : ""}`} aria-live="polite">
                 <div className="result-heading">
                   <div>
                     <span>Latin name</span>
-                    <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "model" ? "CADT model" : "Estimate — review"}</span>
+                    {result.output && <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "model" ? "CADT model" : "Estimate — review"}</span>}
                   </div>
-                  <button className="text-button" onClick={() => copyText(editedOutput)} disabled={!editedOutput}>Copy</button>
+                  <button className="text-button" onClick={() => copyText(editedOutput)} disabled={!editedOutput}>Copy name</button>
                 </div>
                 <input
                   className="latin-output"
                   value={editedOutput}
                   onChange={(event) => setEditedOutput(event.target.value)}
                   aria-label="Latin name result; edit to set your preferred spelling"
-                  placeholder="Your result appears here"
+                  placeholder="Latin spelling appears here"
                 />
                 <div className="result-actions">
-                  <p>{result.output ? result.source === "preview" ? "This is an estimate. Check it, edit it, then remember your spelling." : "Not your spelling? Edit it above." : "Enter a Khmer name to begin."}</p>
+                  <p>{result.output ? result.source === "preview" ? "Please check this estimate. You can edit and remember the correct spelling." : "You can edit the spelling if needed." : "Enter a Khmer name, then press Convert."}</p>
                   {result.output && (
                     <div>
                       {result.source === "approved" && <button className="quiet-button" onClick={clearCorrection}>Reset</button>}
-                      <button className="save-button" onClick={saveCorrection} disabled={!editedOutput.trim()}>Remember spelling</button>
+                      <button className="save-button" onClick={saveCorrection} disabled={!editedOutput.trim()}>Save this spelling</button>
                     </div>
                   )}
                 </div>
@@ -290,10 +301,11 @@ export function RomiApp() {
                   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") void convertBatch();
                 }}
                 spellCheck={false}
+                placeholder={"សុខ វិសាល\nសុវណ្ណ ដារ៉ា\nចាន់ ស្រី"}
               />
               <div className="batch-toolbar">
-                <p>⌘ + Enter to convert</p>
-                <button className="convert-button" onClick={() => void convertBatch()} disabled={!batchCount}>Romanize all <span>→</span></button>
+                <p>One name per line · ⌘ + Enter</p>
+                <button className="convert-button" onClick={() => void convertBatch()} disabled={!batchCount}>Convert all <span>→</span></button>
               </div>
               {batchResults.length > 0 && (
                 <div className="batch-results" aria-live="polite">
@@ -321,31 +333,31 @@ export function RomiApp() {
       </section>
 
       <section className="proof-strip" aria-label="Product principles">
-        <p><span>01</span> Private by default</p>
-        <p><span>02</span> Your spelling wins</p>
-        <p><span>03</span> Model-ready architecture</p>
+        <p><span>01</span> No login</p>
+        <p><span>02</span> Instant conversion</p>
+        <p><span>03</span> You choose the spelling</p>
       </section>
 
       <section className="how" id="how-it-works">
         <div className="how-heading">
-          <p className="eyebrow">Built for real names</p>
-          <h2>A romanizer that<br />learns your preference.</h2>
+          <p className="eyebrow">Three simple steps</p>
+          <h2>Type. Check.<br />Done.</h2>
         </div>
         <div className="how-grid">
           <article>
             <span>01</span>
-            <h3>Normalize</h3>
-            <p>ROMI cleans spacing and Unicode differences before conversion, without changing your Khmer name.</p>
+            <h3>Enter Khmer</h3>
+            <p>Type one name, paste one, or choose an example. No account or setup is needed.</p>
           </article>
           <article>
             <span>02</span>
-            <h3>Romanize</h3>
-            <p>Confirmed spellings come first. Other names are clearly marked as estimates until you review them.</p>
+            <h3>Check the result</h3>
+            <p>Confirmed spellings come first. Estimates are clearly marked so they are never mistaken for official spellings.</p>
           </article>
           <article>
             <span>03</span>
-            <h3>Remember</h3>
-            <p>Edit any result once. Your approved spelling wins the next time on this device.</p>
+            <h3>Save your spelling</h3>
+            <p>Edit a result once and save it. ROMI will use your choice next time on this device.</p>
           </article>
         </div>
       </section>
