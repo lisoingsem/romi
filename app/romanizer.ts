@@ -1,4 +1,4 @@
-export type RomanizationSource = "approved" | "model" | "preview";
+export type RomanizationSource = "approved" | "verified" | "model" | "preview";
 
 export type RomanizationResult = {
   input: string;
@@ -24,6 +24,7 @@ const NAME_DICTIONARY: Record<string, string> = {
   "វិបុល": "Vibol",
   "វិសាល": "Visal",
   "សំណាង": "Samnang",
+  "សែម": "Sem",
   "ស្រី": "Srey",
   "សុខ": "Sok",
   "សុគន្ធ": "Sokun",
@@ -34,6 +35,13 @@ const NAME_DICTIONARY: Record<string, string> = {
   "សុវណ្ណ": "Sovann",
   "សេរី": "Serey",
   "ស៊ីណា": "Sina",
+};
+
+// Full personal names can have an established Latin spelling that phonetic
+// rules and statistical models cannot infer. Keep confirmed full-name pairs
+// ahead of every generated result.
+const VERIFIED_FULL_NAMES: Record<string, string> = {
+  "សែម លីស៊ុង": "Sem Lisoing",
 };
 
 // This compact fallback keeps the product useful before the optional CADT CRF
@@ -92,6 +100,16 @@ export function romanizeName(
       input,
       output: corrections[input],
       source: "approved",
+      recognizedParts: input.split(" ").length,
+      totalParts: input.split(" ").length,
+    };
+  }
+
+  if (VERIFIED_FULL_NAMES[input]) {
+    return {
+      input,
+      output: VERIFIED_FULL_NAMES[input],
+      source: "verified",
       recognizedParts: input.split(" ").length,
       totalParts: input.split(" ").length,
     };

@@ -16,7 +16,7 @@ const HISTORY_KEY = "romi-history-v1";
 
 type HistoryItem = { input: string; output: string; createdAt: string };
 
-const examples = ["សុខ វិសាល", "សុវណ្ណ ដារ៉ា", "ចាន់ ស្រី", "រដ្ឋា មុនី"];
+const examples = ["សែម លីស៊ុង", "សុខ វិសាល", "សុវណ្ណ ដារ៉ា", "ចាន់ ស្រី"];
 
 export function RomiApp() {
   const [mode, setMode] = useState<Mode>("single");
@@ -95,7 +95,7 @@ export function RomiApp() {
 
   async function convertSingle(nextInput = input) {
     let nextResult = romanizeName(nextInput, corrections);
-    if (nextResult.source !== "approved" && nextResult.input) {
+    if (nextResult.source !== "approved" && nextResult.source !== "verified" && nextResult.input) {
       const modelResults = await requestModel([nextResult.input]);
       if (modelResults?.[0]) nextResult = { ...nextResult, output: modelResults[0], source: "model" };
     }
@@ -107,13 +107,13 @@ export function RomiApp() {
   async function convertBatch() {
     const names = parseBatch(batchInput);
     const next = names.map((name) => romanizeName(name, corrections));
-    const needsModel = next.filter((item) => item.source !== "approved");
+    const needsModel = next.filter((item) => item.source !== "approved" && item.source !== "verified");
     if (needsModel.length) {
       const modelResults = await requestModel(needsModel.map((item) => item.input));
       if (modelResults) {
         let modelIndex = 0;
         next.forEach((item, index) => {
-          if (item.source !== "approved") {
+          if (item.source !== "approved" && item.source !== "verified") {
             const output = modelResults[modelIndex++];
             if (output) next[index] = { ...item, output, source: "model" };
           }
@@ -184,7 +184,7 @@ export function RomiApp() {
     <main>
       <header className="site-header">
         <a className="wordmark" href="#top" aria-label="ROMI home">ROMI<span>.</span></a>
-        <div className="status-pill"><span aria-hidden="true" /> Local preview engine</div>
+        <div className="status-pill"><span aria-hidden="true" /> Private · no login</div>
         <a className="about-link" href="#how-it-works">How it works <span>↘</span></a>
       </header>
 
@@ -256,7 +256,7 @@ export function RomiApp() {
                 <div className="result-heading">
                   <div>
                     <span>Latin name</span>
-                    <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "model" ? "CADT model" : "Preview"}</span>
+                    <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "model" ? "CADT model" : "Estimate — review"}</span>
                   </div>
                   <button className="text-button" onClick={() => copyText(editedOutput)} disabled={!editedOutput}>Copy</button>
                 </div>
@@ -268,7 +268,7 @@ export function RomiApp() {
                   placeholder="Your result appears here"
                 />
                 <div className="result-actions">
-                  <p>{result.output ? "Not your spelling? Edit it above." : "Enter a Khmer name to begin."}</p>
+                  <p>{result.output ? result.source === "preview" ? "This is an estimate. Check it, edit it, then remember your spelling." : "Not your spelling? Edit it above." : "Enter a Khmer name to begin."}</p>
                   {result.output && (
                     <div>
                       {result.source === "approved" && <button className="quiet-button" onClick={clearCorrection}>Reset</button>}
@@ -340,7 +340,7 @@ export function RomiApp() {
           <article>
             <span>02</span>
             <h3>Romanize</h3>
-            <p>The current preview uses a curated common-name layer and a transparent fallback engine.</p>
+            <p>Confirmed spellings come first. Other names are clearly marked as estimates until you review them.</p>
           </article>
           <article>
             <span>03</span>
@@ -369,7 +369,7 @@ export function RomiApp() {
       <footer>
         <a className="wordmark footer-mark" href="#top">ROMI<span>.</span></a>
         <p>Khmer names, made readable.</p>
-        <p className="footer-note">Preview engine · No paid AI · Device-local corrections</p>
+        <p className="footer-note">No login · No paid AI · Device-local corrections</p>
       </footer>
 
       <div className={`toast ${message ? "visible" : ""}`} role="status" aria-live="polite">{message}</div>

@@ -26,10 +26,23 @@ test("lets an approved full-name spelling override the preview", () => {
   assert.equal(result.source, "approved");
 });
 
+test("uses the verified spelling for the reported name", () => {
+  assert.deepEqual(romanizeName("សែម លីស៊ុង"), {
+    input: "សែម លីស៊ុង",
+    output: "Sem Lisoing",
+    source: "verified",
+    recognizedParts: 2,
+    totalParts: 2,
+  });
+});
+
+test("uses SEM for the documented Khmer family name", () => {
+  assert.equal(romanizeName("សែម").output, "Sem");
+});
+
 test("detects Khmer, caps batches, and emits safe CSV", () => {
   assert.equal(containsKhmer("Sok Visal"), false);
   assert.equal(containsKhmer("សុខ Visal"), true);
   assert.equal(parseBatch(Array.from({ length: 105 }, () => "សុខ").join("\n")).length, 100);
   assert.equal(escapeCsv('Sok "V"'), '"Sok ""V"""');
 });
-

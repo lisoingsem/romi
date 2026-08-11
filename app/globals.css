@@ -232,6 +232,7 @@ button { color: inherit; }
 .source-badge.preview { background: #e9eddf; color: #526040; }
 .source-badge.model { background: #dfeaf1; color: #28536c; }
 .source-badge.approved { background: #ffe5e0; color: #a23522; }
+.source-badge.verified { background: #e1efe3; color: #296238; }
 .text-button, .quiet-button {
   border: 0;
   background: transparent;
