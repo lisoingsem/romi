@@ -1,4 +1,6 @@
-export type RomanizationSource = "approved" | "verified" | "model" | "preview";
+import { romanizeKhmerWithRules } from "./khmeroma.ts";
+
+export type RomanizationSource = "approved" | "verified" | "reference" | "model" | "preview";
 
 export type RomanizationResult = {
   input: string;
@@ -6,6 +8,17 @@ export type RomanizationResult = {
   source: RomanizationSource;
   recognizedParts: number;
   totalParts: number;
+  alternatives: string[];
+};
+
+type ReferenceSpelling = { primary: string; alternatives?: string[] };
+
+// Spellings observed in Cambodian public records and established usage. Some
+// Khmer components legitimately appear with more than one Latin spelling.
+const REFERENCE_SPELLINGS: Record<string, ReferenceSpelling> = {
+  "សៀង": { primary: "Sieng", alternatives: ["Seang"] },
+  "លក្ខិណា": { primary: "Leakhena" },
+  "សែម": { primary: "Sem" },
 };
 
 const NAME_DICTIONARY: Record<string, string> = {
@@ -24,7 +37,6 @@ const NAME_DICTIONARY: Record<string, string> = {
   "វិបុល": "Vibol",
   "វិសាល": "Visal",
   "សំណាង": "Samnang",
-  "សែម": "Sem",
   "ស្រី": "Srey",
   "សុខ": "Sok",
   "សុគន្ធ": "Sokun",
@@ -44,23 +56,6 @@ const VERIFIED_FULL_NAMES: Record<string, string> = {
   "សែម លីស៊ុង": "Sem Lisoing",
 };
 
-// This compact fallback keeps the product useful before the optional CADT CRF
-// service is connected. It is intentionally described as a preview in the UI.
-const KHMER_FALLBACK: Record<string, string> = {
-  "ក": "k", "ខ": "kh", "គ": "k", "ឃ": "kh", "ង": "ng",
-  "ច": "ch", "ឆ": "chh", "ជ": "ch", "ឈ": "chh", "ញ": "nh",
-  "ដ": "d", "ឋ": "th", "ឌ": "d", "ឍ": "th", "ណ": "n",
-  "ត": "t", "ថ": "th", "ទ": "t", "ធ": "th", "ន": "n",
-  "ប": "b", "ផ": "ph", "ព": "p", "ភ": "ph", "ម": "m",
-  "យ": "y", "រ": "r", "ល": "l", "វ": "v", "ស": "s", "ហ": "h", "ឡ": "l", "អ": "a",
-  "ា": "a", "ិ": "i", "ី": "i", "ឹ": "oe", "ឺ": "eu", "ុ": "o", "ូ": "u",
-  "ួ": "uo", "ើ": "ae", "ឿ": "oea", "ៀ": "ie", "េ": "e", "ែ": "ai",
-  "ៃ": "ai", "ោ": "ao", "ៅ": "ov", "ំ": "m", "ះ": "h", "ៈ": "a",
-  "៉": "", "៊": "", "់": "", "៌": "", "៍": "", "៎": "", "៏": "", "័": "o",
-  "្": "", "ឥ": "e", "ឦ": "ei", "ឧ": "o", "ឩ": "au", "ឪ": "ov", "ឫ": "rue",
-  "ឬ": "rue", "ឭ": "lue", "ឮ": "lue", "ឯ": "ae", "ឰ": "ai", "ឱ": "ao", "ឲ": "ao", "ឳ": "au",
-};
-
 export function normalizeKhmerName(value: string): string {
   return value.normalize("NFC").trim().replace(/[\t\n\r ]+/g, " ");
 }
@@ -77,22 +72,13 @@ function titleCase(value: string): string {
     .join(" ");
 }
 
-function fallbackWord(word: string): string {
-  const converted = Array.from(word)
-    .map((character) => KHMER_FALLBACK[character] ?? (/[\u1780-\u17ff]/u.test(character) ? "" : character))
-    .join("")
-    .replace(/([aeiou])\1{2,}/g, "$1$1");
-
-  return converted || word;
-}
-
 export function romanizeName(
   rawInput: string,
   corrections: Record<string, string> = {},
 ): RomanizationResult {
   const input = normalizeKhmerName(rawInput);
   if (!input) {
-    return { input: "", output: "", source: "preview", recognizedParts: 0, totalParts: 0 };
+    return { input: "", output: "", source: "preview", recognizedParts: 0, totalParts: 0, alternatives: [] };
   }
 
   if (corrections[input]) {
@@ -102,6 +88,7 @@ export function romanizeName(
       source: "approved",
       recognizedParts: input.split(" ").length,
       totalParts: input.split(" ").length,
+      alternatives: [],
     };
   }
 
@@ -112,25 +99,39 @@ export function romanizeName(
       source: "verified",
       recognizedParts: input.split(" ").length,
       totalParts: input.split(" ").length,
+      alternatives: [],
     };
   }
 
   const parts = input.split(" ");
   let recognizedParts = 0;
-  const output = parts.map((part) => {
+  const candidates = parts.map((part) => {
+    if (REFERENCE_SPELLINGS[part]) {
+      recognizedParts += 1;
+      const spelling = REFERENCE_SPELLINGS[part];
+      return [spelling.primary, ...(spelling.alternatives ?? [])];
+    }
     if (NAME_DICTIONARY[part]) {
       recognizedParts += 1;
-      return NAME_DICTIONARY[part];
+      return [NAME_DICTIONARY[part]];
     }
-    return titleCase(fallbackWord(part));
+    return [titleCase(romanizeKhmerWithRules(part))];
   });
+
+  const output = candidates.map(([primary]) => primary).join(" ");
+  const alternatives = candidates.flatMap((partCandidates, partIndex) =>
+    partCandidates.slice(1).map((alternative) =>
+      candidates.map(([primary], index) => index === partIndex ? alternative : primary).join(" "),
+    ),
+  ).filter((alternative) => alternative !== output).slice(0, 3);
 
   return {
     input,
-    output: output.join(" "),
-    source: "preview",
+    output,
+    source: recognizedParts === parts.length ? "reference" : "preview",
     recognizedParts,
     totalParts: parts.length,
+    alternatives,
   };
 }
 

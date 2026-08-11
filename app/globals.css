@@ -234,6 +234,7 @@ button { color: inherit; }
 .source-badge.model { background: #dfeaf1; color: #28536c; }
 .source-badge.approved { background: #ffe5e0; color: #a23522; }
 .source-badge.verified { background: #e1efe3; color: #296238; }
+.source-badge.reference { background: #ece7f5; color: #594675; }
 .text-button, .quiet-button {
   border: 0;
   background: transparent;
@@ -261,6 +262,32 @@ button { color: inherit; }
 }
 .latin-output:focus { border-bottom-color: var(--coral); }
 .latin-output::placeholder { color: #c8cac6; }
+.alternative-spellings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 10px;
+}
+.alternative-spellings > span {
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: .64rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.alternative-spellings button {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  padding: 5px 9px;
+  font-size: .68rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.alternative-spellings button:hover,
+.alternative-spellings button[aria-pressed="true"] { border-color: var(--coral); color: var(--coral); }
 .result-actions { margin-top: 15px; align-items: flex-end; }
 .result-actions p { margin: 0; color: var(--muted); font-size: .68rem; }
 .result-actions > div { display: flex; align-items: center; gap: 8px; }

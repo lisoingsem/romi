@@ -97,10 +97,10 @@ export function RomiApp() {
     setEditedOutput(nextResult.output);
     if (nextResult.output) rememberHistory(nextResult);
 
-    if (MODEL_ENABLED && nextResult.source !== "approved" && nextResult.source !== "verified" && nextResult.input) {
+    if (MODEL_ENABLED && nextResult.source === "preview" && nextResult.input) {
       const modelResults = await requestModel([nextResult.input]);
       if (modelResults?.[0]) {
-        nextResult = { ...nextResult, output: modelResults[0], source: "model" };
+        nextResult = { ...nextResult, output: modelResults[0], source: "model", alternatives: [] };
         setResult(nextResult);
         setEditedOutput(nextResult.output);
         rememberHistory(nextResult);
@@ -114,15 +114,15 @@ export function RomiApp() {
     setBatchResults(next);
     if (next.length) notify(`${next.length} ${next.length === 1 ? "name" : "names"} converted instantly`);
 
-    const needsModel = next.filter((item) => item.source !== "approved" && item.source !== "verified");
+    const needsModel = next.filter((item) => item.source === "preview");
     if (MODEL_ENABLED && needsModel.length) {
       const modelResults = await requestModel(needsModel.map((item) => item.input));
       if (modelResults) {
         let modelIndex = 0;
         next.forEach((item, index) => {
-          if (item.source !== "approved" && item.source !== "verified") {
+          if (item.source === "preview") {
             const output = modelResults[modelIndex++];
-            if (output) next[index] = { ...item, output, source: "model" };
+            if (output) next[index] = { ...item, output, source: "model", alternatives: [] };
           }
         });
         setBatchResults([...next]);
@@ -140,7 +140,7 @@ export function RomiApp() {
     const cleanOutput = editedOutput.trim().replace(/\s+/g, " ");
     if (!result.input || !cleanOutput) return;
     const next = { ...corrections, [result.input]: cleanOutput };
-    const nextResult = { ...result, output: cleanOutput, source: "approved" as const };
+    const nextResult = { ...result, output: cleanOutput, source: "approved" as const, alternatives: [] };
     setCorrections(next);
     setResult(nextResult);
     localStorage.setItem(CORRECTIONS_KEY, JSON.stringify(next));
@@ -190,7 +190,7 @@ export function RomiApp() {
     <main>
       <header className="site-header">
         <a className="wordmark" href="#top" aria-label="ROMI home">ROMI<span>.</span></a>
-        <div className="status-pill"><span aria-hidden="true" /> Private · no login</div>
+        <div className="status-pill"><span aria-hidden="true" /> Public · no login</div>
         <a className="about-link" href="#how-it-works">How it works <span>↘</span></a>
       </header>
 
@@ -246,9 +246,11 @@ export function RomiApp() {
                   autoComplete="off"
                   placeholder="ឧ. សែម លីស៊ុង"
                   onChange={(event) => {
-                    setInput(event.target.value);
-                    setResult(romanizeName(""));
-                    setEditedOutput("");
+                    const value = event.target.value;
+                    const liveResult = romanizeName(value, corrections);
+                    setInput(value);
+                    setResult(liveResult);
+                    setEditedOutput(liveResult.output);
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") void convertSingle();
@@ -267,7 +269,7 @@ export function RomiApp() {
                 <div className="result-heading">
                   <div>
                     <span>Latin name</span>
-                    {result.output && <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "model" ? "CADT model" : "Estimate — review"}</span>}
+                    {result.output && <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "reference" ? "Known spelling" : result.source === "model" ? "CADT model" : "Rule suggestion — review"}</span>}
                   </div>
                   <button className="text-button" onClick={() => copyText(editedOutput)} disabled={!editedOutput}>Copy name</button>
                 </div>
@@ -278,8 +280,21 @@ export function RomiApp() {
                   aria-label="Latin name result; edit to set your preferred spelling"
                   placeholder="Latin spelling appears here"
                 />
+                {result.alternatives.length > 0 && (
+                  <div className="alternative-spellings" aria-label="Alternative spellings">
+                    <span>Also used</span>
+                    {result.alternatives.map((alternative) => (
+                      <button
+                        key={alternative}
+                        type="button"
+                        aria-pressed={editedOutput === alternative}
+                        onClick={() => setEditedOutput(alternative)}
+                      >{alternative}</button>
+                    ))}
+                  </div>
+                )}
                 <div className="result-actions">
-                  <p>{result.output ? result.source === "preview" ? "Please check this estimate. You can edit and remember the correct spelling." : "You can edit the spelling if needed." : "Enter a Khmer name, then press Convert."}</p>
+                  <p>{result.output ? "Personal spellings differ. For official use, match the person's ID or passport." : "Type a Khmer name to see the result instantly."}</p>
                   {result.output && (
                     <div>
                       {result.source === "approved" && <button className="quiet-button" onClick={clearCorrection}>Reset</button>}

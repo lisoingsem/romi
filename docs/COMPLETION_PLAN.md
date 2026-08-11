@@ -41,7 +41,11 @@ The 2017 research reports 7,658 aligned name-romanization instances and 0.99 gra
 - One-name conversion with Unicode NFC normalization and whitespace cleanup.
 - Clear rejection of Latin-only input.
 - Curated preview dictionary for common Cambodian name components.
-- Transparent character-level fallback for out-of-dictionary input.
+- Context-aware offline fallback ported from NICT's MIT-licensed `khmeroma`
+  empirical rules, including consonant series, dependent vowels, and stacks.
+- Reference spellings and visible alternatives for names with established
+  variants; for example `សៀង លក្ខិណា` → `Sieng Leakhena`, with `Seang
+  Leakhena` offered as an alternative.
 - Editable Latin result and one-click copy.
 - Preferred full-name spellings stored on the current device.
 - Recent on-device history.
@@ -193,4 +197,3 @@ Include at least:
 - Monitoring and rollback tested.
 - Batch CSV round-trip verified with Excel and Google Sheets.
 - Support path exists for users to report an incorrect or harmful spelling.
-
