@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+
+import {
+  romanizeWithModelData,
+  type BrowserCrfModel,
+} from "../app/modelRomanizer.ts";
 
 import {
   containsKhmer,
@@ -9,54 +15,36 @@ import {
   romanizeName,
 } from "../app/romanizer.ts";
 
-test("normalizes whitespace and converts known name components", () => {
+const model = JSON.parse(readFileSync(
+  new URL("../public/models/khnlp-romanizer.json", import.meta.url),
+  "utf8",
+)) as BrowserCrfModel;
+
+test("normalizes whitespace without using predefined names", () => {
   assert.equal(normalizeKhmerName("  សុខ   វិសាល  "), "សុខ វិសាល");
   assert.deepEqual(romanizeName("សុខ វិសាល"), {
     input: "សុខ វិសាល",
-    output: "Sok Visal",
-    source: "reference",
-    recognizedParts: 2,
-    totalParts: 2,
-    alternatives: [],
+    output: "",
+    source: "unavailable",
   });
 });
 
-test("lets an approved full-name spelling override the reference", () => {
+test("lets a device-approved personal spelling override the model", () => {
   const result = romanizeName("សុវណ្ណ ដារ៉ា", { "សុវណ្ណ ដារ៉ា": "Sovann Darah" });
   assert.equal(result.output, "Sovann Darah");
   assert.equal(result.source, "approved");
 });
 
-test("uses the verified spelling for the reported name", () => {
-  assert.deepEqual(romanizeName("សែម លីស៊ុង"), {
-    input: "សែម លីស៊ុង",
-    output: "Sem Lisoing",
-    source: "verified",
-    recognizedParts: 2,
-    totalParts: 2,
-    alternatives: [],
-  });
+test("runs the exported CADT CRF model for arbitrary names", () => {
+  assert.equal(model.format, "romi-khnlp-crf-v1");
+  assert.ok(Object.keys(model.state).length > 1_000);
+  assert.equal(romanizeWithModelData(model, "សុខ វិសាល"), "Sok Visal");
+  assert.equal(romanizeWithModelData(model, "កុមារ"), "Komar");
+  assert.equal(romanizeWithModelData(model, "កក់ថន តុលា"), "Korkkthorn Tola");
 });
 
-test("fixes the reported name and offers its documented alternative", () => {
-  assert.deepEqual(romanizeName("សៀង លក្ខិណា"), {
-    input: "សៀង លក្ខិណា",
-    output: "Sieng Leakhena",
-    source: "reference",
-    recognizedParts: 2,
-    totalParts: 2,
-    alternatives: ["Seang Leakhena"],
-  });
-});
-
-test("does not guess when a spelling is not confirmed", () => {
-  const result = romanizeName("កុមារ");
-  assert.equal(result.output, "");
-  assert.equal(result.source, "unavailable");
-});
-
-test("uses SEM for the documented Khmer family name", () => {
-  assert.equal(romanizeName("សែម").output, "Sem");
+test("the model fixes the reported example without a dictionary entry", () => {
+  assert.equal(romanizeWithModelData(model, "សៀង លក្ខិណា"), "Sieng Leakhena");
 });
 
 test("detects Khmer, caps batches, and emits safe CSV", () => {

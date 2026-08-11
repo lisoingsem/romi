@@ -2,7 +2,7 @@
 
 ROMI is a private-first Khmer name romanization workspace. It supports one-name and batch conversion, editable results, device-local preferred spellings, recent history, copy, and CSV export.
 
-The web app returns confirmed/reference spellings and never invents a fallback spelling. When the optional Python service is configured, unknown names can use the CADT/IDRI-LAB `khnlp` CRF model; approved device-local spellings always take precedence.
+Every generated result comes from the trained CADT/IDRI-LAB `khnlp` CRF model. The model weights and an exact TypeScript Viterbi decoder run inside the browser, so there is no predefined name dictionary, fallback rule table, Python server, paid API, or name upload. Device-local preferred spellings still take precedence.
 
 ## Run the web app
 
@@ -13,14 +13,15 @@ npm install
 npm run dev
 ```
 
-## Connect the CRF model
+## Browser model
 
-1. Review the upstream model and repository license before redistributing it.
-2. Place the official `model.bin` in `services/romanizer/models/model.bin`.
-3. Build and run `services/romanizer/Dockerfile`.
-4. Set `ROMI_MODEL_API_URL` for the web worker, for example `http://localhost:8000`.
+The browser-readable model is stored at `public/models/khnlp-romanizer.json`. Re-export a trusted upstream `model.bin` with:
 
-The model is deliberately not committed: the current upstream GitHub repository has no detected repository license even though PyPI classifies the package as MIT. See [docs/COMPLETION_PLAN.md](docs/COMPLETION_PLAN.md) for the verified findings, production architecture, acceptance tests, and roadmap.
+```bash
+python scripts/export_khnlp_model.py /path/to/model.bin public/models/khnlp-romanizer.json
+```
+
+See `public/models/README.md` and [docs/COMPLETION_PLAN.md](docs/COMPLETION_PLAN.md) for provenance, checksum, license caveat, evaluation guidance, and roadmap.
 
 ## Quality checks
 
@@ -32,4 +33,4 @@ npm run lint
 
 ## Privacy
 
-Without the model service, conversion and correction history stay in the browser. When a model service is configured, names are sent to that service for inference; production deployments should disable request-body logs and document retention policy.
+Model inference, preferred spellings, and history stay in the browser. Khmer names are not sent to a model API.

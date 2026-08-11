@@ -8,13 +8,12 @@ import {
   romanizeName,
   type RomanizationResult,
 } from "./romanizer";
+import { romanizeWithModel } from "./modelRomanizer";
 
 type Mode = "single" | "batch";
 
 const CORRECTIONS_KEY = "romi-corrections-v1";
 const HISTORY_KEY = "romi-history-v1";
-const MODEL_ENABLED = process.env.NEXT_PUBLIC_ROMI_MODEL_ENABLED === "true";
-
 type HistoryItem = { input: string; output: string; createdAt: string };
 
 const examples = ["សែម លីស៊ុង", "សុខ វិសាល", "សុវណ្ណ ដារ៉ា", "ចាន់ ស្រី"];
@@ -28,6 +27,8 @@ export function RomiApp() {
   const [result, setResult] = useState<RomanizationResult>(() => romanizeName(""));
   const [editedOutput, setEditedOutput] = useState("");
   const [batchResults, setBatchResults] = useState<RomanizationResult[]>([]);
+  const [isConverting, setIsConverting] = useState(false);
+  const [isBatchConverting, setIsBatchConverting] = useState(false);
   const [message, setMessage] = useState("");
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -75,58 +76,46 @@ export function RomiApp() {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
   }
 
-  async function requestModel(names: string[]): Promise<string[] | null> {
-    try {
-      const response = await fetch("/api/romanize", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ names }),
-      });
-      if (!response.ok) return null;
-      const data = await response.json() as { results?: Array<{ latin?: string }> };
-      if (!data.results || data.results.length !== names.length) return null;
-      return data.results.map((item) => item.latin?.trim() ?? "");
-    } catch {
-      return null;
-    }
-  }
-
-  async function convertSingle(nextInput = input) {
-    let nextResult = romanizeName(nextInput, corrections);
+  async function convertSingle(nextInput = input, activeCorrections = corrections) {
+    const nextResult = romanizeName(nextInput, activeCorrections);
     setResult(nextResult);
     setEditedOutput(nextResult.output);
-    if (nextResult.output) rememberHistory(nextResult);
+    if (!nextResult.input) return;
+    if (nextResult.source === "approved") {
+      rememberHistory(nextResult);
+      return;
+    }
 
-    if (MODEL_ENABLED && nextResult.source === "unavailable" && nextResult.input) {
-      const modelResults = await requestModel([nextResult.input]);
-      if (modelResults?.[0]) {
-        nextResult = { ...nextResult, output: modelResults[0], source: "model", alternatives: [] };
-        setResult(nextResult);
-        setEditedOutput(nextResult.output);
-        rememberHistory(nextResult);
-      }
+    setIsConverting(true);
+    try {
+      const output = await romanizeWithModel(nextResult.input);
+      const modelResult: RomanizationResult = { ...nextResult, output, source: "model" };
+      setResult(modelResult);
+      setEditedOutput(output);
+      rememberHistory(modelResult);
+    } catch {
+      notify("The trained model could not load. Please try again.");
+    } finally {
+      setIsConverting(false);
     }
   }
 
   async function convertBatch() {
     const names = parseBatch(batchInput);
-    const next = names.map((name) => romanizeName(name, corrections));
-    setBatchResults(next);
-    if (next.length) notify(`${next.length} ${next.length === 1 ? "name" : "names"} converted instantly`);
-
-    const needsModel = next.filter((item) => item.source === "unavailable");
-    if (MODEL_ENABLED && needsModel.length) {
-      const modelResults = await requestModel(needsModel.map((item) => item.input));
-      if (modelResults) {
-        let modelIndex = 0;
-        next.forEach((item, index) => {
-          if (item.source === "unavailable") {
-            const output = modelResults[modelIndex++];
-            if (output) next[index] = { ...item, output, source: "model", alternatives: [] };
-          }
-        });
-        setBatchResults([...next]);
-      }
+    if (!names.length) return;
+    setIsBatchConverting(true);
+    try {
+      const next = await Promise.all(names.map(async (name): Promise<RomanizationResult> => {
+        const localResult = romanizeName(name, corrections);
+        if (localResult.source === "approved") return localResult;
+        return { ...localResult, output: await romanizeWithModel(name), source: "model" };
+      }));
+      setBatchResults(next);
+      notify(`${next.length} ${next.length === 1 ? "name" : "names"} converted`);
+    } catch {
+      notify("The trained model could not load. Please try again.");
+    } finally {
+      setIsBatchConverting(false);
     }
   }
 
@@ -140,7 +129,7 @@ export function RomiApp() {
     const cleanOutput = editedOutput.trim().replace(/\s+/g, " ");
     if (!result.input || !cleanOutput) return;
     const next = { ...corrections, [result.input]: cleanOutput };
-    const nextResult = { ...result, output: cleanOutput, source: "approved" as const, alternatives: [] };
+    const nextResult = { ...result, output: cleanOutput, source: "approved" as const };
     setCorrections(next);
     setResult(nextResult);
     localStorage.setItem(CORRECTIONS_KEY, JSON.stringify(next));
@@ -154,9 +143,7 @@ export function RomiApp() {
     delete next[result.input];
     setCorrections(next);
     localStorage.setItem(CORRECTIONS_KEY, JSON.stringify(next));
-    const nextResult = romanizeName(result.input, next);
-    setResult(nextResult);
-    setEditedOutput(nextResult.output);
+    void convertSingle(result.input, next);
     notify("Preferred spelling removed");
   }
 
@@ -181,9 +168,7 @@ export function RomiApp() {
   function chooseExample(name: string) {
     setMode("single");
     setInput(name);
-    const nextResult = romanizeName(name, corrections);
-    setResult(nextResult);
-    setEditedOutput(nextResult.output);
+    void convertSingle(name);
   }
 
   return (
@@ -257,19 +242,19 @@ export function RomiApp() {
                   }}
                   aria-describedby={inputError ? "input-error" : "input-hint"}
                 />
-                <button className="convert-button" onClick={() => void convertSingle()} disabled={!input.trim() || Boolean(inputError)}>
-                  Convert <span aria-hidden="true">→</span>
+                <button className="convert-button" onClick={() => void convertSingle()} disabled={!input.trim() || Boolean(inputError) || isConverting}>
+                  {isConverting ? "Converting…" : "Convert"} {!isConverting && <span aria-hidden="true">→</span>}
                 </button>
               </div>
               <p className={inputError ? "input-help error" : "input-help"} id={inputError ? "input-error" : "input-hint"}>
-                {inputError || "Instant result · no login · stays on this device"}
+                {inputError || "Trained CADT model · no login · runs on this device"}
               </p>
 
               <div className={`result-card ${result.input ? "has-result" : ""}`} aria-live="polite">
                 <div className="result-heading">
                   <div>
                     <span>Latin name</span>
-                    {result.input && <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "verified" ? "Verified spelling" : result.source === "reference" ? "Known spelling" : result.source === "model" ? "CADT model" : "No confirmed spelling"}</span>}
+                    {result.input && <span className={`source-badge ${result.source}`}>{result.source === "approved" ? "Your spelling" : result.source === "model" ? "CADT model" : "Ready"}</span>}
                   </div>
                   <button className="text-button" onClick={() => copyText(editedOutput)} disabled={!editedOutput}>Copy name</button>
                 </div>
@@ -278,23 +263,10 @@ export function RomiApp() {
                   value={editedOutput}
                   onChange={(event) => setEditedOutput(event.target.value)}
                   aria-label="Latin name result; edit to set your preferred spelling"
-                  placeholder={result.source === "unavailable" && result.input ? "Enter the official Latin spelling" : "Latin spelling appears here"}
+                  placeholder={result.source === "unavailable" && result.input ? "Press Convert" : "Latin spelling appears here"}
                 />
-                {result.alternatives.length > 0 && (
-                  <div className="alternative-spellings" aria-label="Alternative spellings">
-                    <span>Also used</span>
-                    {result.alternatives.map((alternative) => (
-                      <button
-                        key={alternative}
-                        type="button"
-                        aria-pressed={editedOutput === alternative}
-                        onClick={() => setEditedOutput(alternative)}
-                      >{alternative}</button>
-                    ))}
-                  </div>
-                )}
                 <div className="result-actions">
-                  <p>{!result.input ? "Type a Khmer name to see the result instantly." : result.source === "unavailable" ? "Not found in the confirmed list. Enter the spelling from the person's ID or passport—ROMI will not guess." : "Personal spellings differ. For official use, match the person's ID or passport."}</p>
+                  <p>{!result.input ? "Type a Khmer name, then run the trained model." : result.source === "unavailable" ? "Ready to run the trained name model—there are no predefined names or fallback rules." : "Personal spellings differ. For official use, match the person's ID or passport."}</p>
                   {result.input && (
                     <div>
                       {result.source === "approved" && <button className="quiet-button" onClick={clearCorrection}>Reset</button>}
@@ -320,7 +292,7 @@ export function RomiApp() {
               />
               <div className="batch-toolbar">
                 <p>One name per line · ⌘ + Enter</p>
-                <button className="convert-button" onClick={() => void convertBatch()} disabled={!batchCount}>Convert all <span>→</span></button>
+                <button className="convert-button" onClick={() => void convertBatch()} disabled={!batchCount || isBatchConverting}>{isBatchConverting ? "Converting…" : "Convert all"} {!isBatchConverting && <span>→</span>}</button>
               </div>
               {batchResults.length > 0 && (
                 <div className="batch-results" aria-live="polite">
@@ -336,7 +308,7 @@ export function RomiApp() {
                       <div className="result-row" role="row" key={`${item.input}-${index}`}>
                         <span role="cell" lang="km">{item.input}</span>
                         <span aria-hidden="true">→</span>
-                        <strong role="cell">{item.output || "— Not confirmed"}</strong>
+                        <strong role="cell">{item.output}</strong>
                       </div>
                     ))}
                   </div>
@@ -349,7 +321,7 @@ export function RomiApp() {
 
       <section className="proof-strip" aria-label="Product principles">
         <p><span>01</span> No login</p>
-        <p><span>02</span> Instant conversion</p>
+        <p><span>02</span> Trained CADT model</p>
         <p><span>03</span> You choose the spelling</p>
       </section>
 
@@ -367,7 +339,7 @@ export function RomiApp() {
           <article>
             <span>02</span>
             <h3>Check the result</h3>
-            <p>Confirmed spellings come first. Estimates are clearly marked so they are never mistaken for official spellings.</p>
+            <p>Every generated result comes from the trained CADT name model—never a built-in name list or fallback rule.</p>
           </article>
           <article>
             <span>03</span>

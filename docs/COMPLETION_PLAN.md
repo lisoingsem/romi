@@ -18,8 +18,8 @@ The key product principle is that romanization is a suggestion, not identity tru
 - A user can edit and remember their preferred full-name spelling.
 - A user can convert up to 100 newline-separated names and export UTF-8 CSV.
 - Khmer input, mixed spacing, empty input, and non-Khmer input produce predictable behavior.
-- The product accurately states which source produced a result: user-approved,
-  confirmed reference, or the optional CADT model.
+- The product accurately states whether a result came from the trained CADT
+  model or a spelling approved on the current device.
 - No paid LLM or third-party name API is required.
 
 ## 2. What was verified
@@ -28,9 +28,16 @@ The supplied concept was directionally correct, but three implementation constra
 
 1. `khnlp` 0.0.3 exists on PyPI and documents Khmer name romanization.
 2. Its wheel contains Python inference code but does **not** contain `model.bin`. The official repository stores the model separately at `khnlp/inference/romanize/model.bin` (743,486 bytes when checked).
-3. The package pins `scikit-learn==0.23.2` and `sklearn-crfsuite==0.3.6`. That is a legacy runtime, so the model service is isolated on Python 3.8 instead of being installed into a current general-purpose backend.
+3. The package pins legacy Python dependencies. ROMI avoids shipping that
+   runtime by exporting the trained CRF labels, state weights, and transition
+   weights to JSON, then performing the same feature extraction and Viterbi
+   decoding in TypeScript.
 
-The GitHub repository currently has no detected repository license or root license file. PyPI shows an MIT classifier, but its wheel metadata also reports `License: UNKNOWN`. Before the model is redistributed in a public product or container, obtain explicit confirmation from IDRI-LAB/CADT or legal counsel. For that reason this repository provides a model-ready service but does not commit the binary.
+The GitHub repository currently has no detected repository license or root
+license file. PyPI shows an MIT classifier, but its wheel metadata also reports
+`License: UNKNOWN`. The exported model is included for this prototype with
+source attribution and a pinned checksum. Obtain explicit redistribution
+confirmation from IDRI-LAB/CADT before treating this as a commercial release.
 
 The 2017 research reports 7,658 aligned name-romanization instances and 0.99 grapheme-level precision for CRF/SVM approaches. Grapheme precision is not the same as exact full-name accuracy, so ROMI still needs a product-specific evaluation set.
 
@@ -41,12 +48,11 @@ The 2017 research reports 7,658 aligned name-romanization instances and 0.99 gra
 - Responsive ROMI brand and landing experience.
 - One-name conversion with Unicode NFC normalization and whitespace cleanup.
 - Clear rejection of Latin-only input.
-- Curated reference dictionary for common Cambodian name components.
-- No generated browser fallback: unknown names remain blank and ask for the
-  spelling shown on the person's ID or passport.
-- Reference spellings and visible alternatives for names with established
-  variants; for example `សៀង លក្ខិណា` → `Sieng Leakhena`, with `Seang
-  Leakhena` offered as an alternative.
+- Trained CADT/IDRI-LAB CRF inference for every generated result.
+- Exact TypeScript port of the upstream feature extraction and CRF Viterbi
+  prediction behavior.
+- No predefined Khmer-name dictionary and no rule-based fallback.
+- `សៀង លក្ខិណា` → `Sieng Leakhena` directly from the trained model.
 - Editable Latin result and one-click copy.
 - Preferred full-name spellings stored on the current device.
 - Recent on-device history.
@@ -55,14 +61,13 @@ The 2017 research reports 7,658 aligned name-romanization instances and 0.99 gra
 - Keyboard workflows: Enter for one name; Command/Ctrl + Enter for batch.
 - Reduced-motion support, visible labels, status announcements, and responsive mobile layout.
 
-### Model-ready architecture
+### On-device model architecture
 
-- Same-origin `/api/romanize` proxy with validation, an eight-second timeout, and safe upstream errors.
-- Optional FastAPI inference service that loads the model once and accepts one or many names.
-- A Python 3.8 container isolates the model's legacy dependency pins.
-- Lookup order: approved spelling → confirmed reference → connected model. If
-  none exists, ROMI does not guess.
-- No model binary or personal-name data committed to source control.
+- A 339 KB browser-readable export of the trained CRF model.
+- Lazy, cached model loading on the first conversion.
+- Browser-side feature extraction and Viterbi decoding.
+- Device-approved full-name spelling → trained model; there is no third path.
+- No server request contains the Khmer name.
 
 ## 4. Production architecture
 
@@ -71,15 +76,19 @@ Browser
   ├─ approved spelling found → return immediately
   └─ no approved spelling
        ↓
-Web app /api/romanize
-  ├─ model configured → Python inference service → khnlp CRF → model.bin
-  └─ unavailable/error → ask for the person's official spelling
+Load cached khnlp CRF weights (339 KB on first use)
+       ↓
+TypeScript feature extraction + Viterbi decoding
+       ↓
+Editable Latin result
 
 Optional later:
 Authenticated correction submission → moderation queue → approved shared dictionary
 ```
 
-The public web app and Python model service should deploy independently. The web app remains fast and usable when the inference service is down. The model service should have no public write endpoints, no request-body logs, strict CORS/network policy, rate limits, and health checks.
+The model runs entirely in the visitor's browser. This removes model-server
+latency, hosting cost, request logging, and availability dependencies. The
+static model asset is cacheable and shared by single and batch conversion.
 
 ## 5. Data and correction strategy
 
@@ -136,31 +145,28 @@ Include at least:
 ## 7. Security, privacy, and reliability
 
 - Treat names as personal data even when no account exists.
-- Disable proxy and inference request-body logging.
-- Do not store inference requests by default.
+- Keep inference inside the browser; do not add name-bearing analytics events.
 - Publish a plain-language privacy statement before public launch.
-- Rate-limit by IP/session at the edge; set lower limits on batch requests.
 - Cap payload size, line count, and character count (already enforced at the app boundary).
-- Keep the pickled model immutable and load only a trusted, checksum-verified file. Python pickle is code-execution capable; never accept a model upload from users.
-- Run the model container as a non-root user in production and scan its legacy dependencies.
-- Add uptime, latency, error-rate, and unknown-name-rate monitoring without recording raw names.
+- Regenerate the JSON only from the trusted checksum-pinned model. Python
+  pickle is code-execution capable, so never run the exporter on user uploads.
+- Monitor model-load errors and client latency without recording raw names.
 
 ## 8. Delivery phases
 
 ### Phase 0 — completed in this repository
 
 - Product identity and responsive converter.
-- Confirmed local reference lookup with no generated fallback.
+- Browser-side trained CRF model with no predefined name dictionary or fallback.
 - Preferred spelling memory, history, batch, copy, and CSV.
-- Model proxy and isolated FastAPI service.
+- Reproducible model exporter, pinned provenance, and parity tests against the
+  original Python inference output.
 - Build tests, metadata, social card, and implementation documentation.
 
-### Phase 1 — model activation
+### Phase 1 — model validation
 
 - Obtain written license/redistribution confirmation.
 - Pin the official model checksum.
-- Build the Python 3.8 container in CI.
-- Deploy it privately and configure `ROMI_MODEL_API_URL`.
 - Run the 500-name evaluation and publish honest metrics.
 - Add alternative spellings only if supported by evidence, not invented heuristics.
 
