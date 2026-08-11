@@ -7,8 +7,16 @@ export type BrowserCrfModel = {
 
 let modelPromise: Promise<BrowserCrfModel> | null = null;
 
+/**
+ * Preprocesses raw Khmer text into CRF sequence features matching upstream khnlp.
+ * Normalizes Unicode NFC, cleans zero-width format characters, and inserts consonant boundary tags (@).
+ */
 function preprocess(value: string): string[] {
-  const input = Array.from(value.normalize("NFC"));
+  const cleaned = (value ?? "")
+    .normalize("NFC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "");
+
+  const input = Array.from(cleaned);
   const sample: string[] = [];
 
   input.forEach((character, index) => {
@@ -89,7 +97,9 @@ function emissions(model: BrowserCrfModel, sample: string[]): number[][] {
     const scores = Array(model.labels.length).fill(0) as number[];
     attributesAt(sample, index).forEach((attribute) => {
       model.state[attribute]?.forEach(([labelIndex, weight]) => {
-        scores[labelIndex] += weight;
+        if (labelIndex >= 0 && labelIndex < scores.length) {
+          scores[labelIndex] += weight;
+        }
       });
     });
     return scores;
@@ -99,9 +109,13 @@ function emissions(model: BrowserCrfModel, sample: string[]): number[][] {
 function decode(model: BrowserCrfModel, sample: string[]): string[] {
   if (!sample.length) return [];
   const labelCount = model.labels.length;
-  const transitionScores = Array.from({ length: labelCount }, () => Array(labelCount).fill(0) as number[]);
+  const transitionScores = Array.from({ length: labelCount }, () =>
+    Array(labelCount).fill(0) as number[]
+  );
   model.transitions.forEach(([source, target, weight]) => {
-    transitionScores[source][target] = weight;
+    if (source >= 0 && source < labelCount && target >= 0 && target < labelCount) {
+      transitionScores[source][target] = weight;
+    }
   });
 
   const stateScores = emissions(model, sample);
@@ -113,7 +127,10 @@ function decode(model: BrowserCrfModel, sample: string[]): string[] {
     const backPointers = Array(labelCount).fill(0) as number[];
     for (let target = 0; target < labelCount; target += 1) {
       for (let source = 0; source < labelCount; source += 1) {
-        const score = previous[source] + transitionScores[source][target] + stateScores[position][target];
+        const score =
+          previous[source] +
+          transitionScores[source][target] +
+          stateScores[position][target];
         if (score > current[target]) {
           current[target] = score;
           backPointers[target] = source;
@@ -124,14 +141,17 @@ function decode(model: BrowserCrfModel, sample: string[]): string[] {
     paths.push(backPointers);
   }
 
-  let labelIndex = previous.reduce((best, score, index) => score > previous[best] ? index : best, 0);
+  let labelIndex = previous.reduce(
+    (best, score, index) => (score > previous[best] ? index : best),
+    0
+  );
   const sequence = [labelIndex];
   for (let position = paths.length - 1; position >= 0; position -= 1) {
     labelIndex = paths[position][labelIndex];
     sequence.push(labelIndex);
   }
   sequence.reverse();
-  return sequence.map((index) => model.labels[index]);
+  return sequence.map((index) => model.labels[index] ?? "");
 }
 
 function displayCase(value: string): string {
@@ -142,7 +162,16 @@ function displayCase(value: string): string {
     .join(" ");
 }
 
-export function romanizeWithModelData(model: BrowserCrfModel, rawInput: string): string {
+/**
+ * Romanizes raw Khmer text using pure trained CADT CRF model Viterbi inference.
+ * No predefined dictionaries, hardcoded name lookups, or fallback replacement rules are used.
+ */
+export function romanizeWithModelData(
+  model: BrowserCrfModel,
+  rawInput: string
+): string {
+  if (!rawInput || !rawInput.trim()) return "";
+
   const sample = preprocess(rawInput);
   const output = decode(model, sample)
     .join("")
@@ -150,22 +179,36 @@ export function romanizeWithModelData(model: BrowserCrfModel, rawInput: string):
     .replaceAll("_", " ")
     .replace(/\s+/g, " ")
     .trim();
+
   return displayCase(output);
 }
 
+/**
+ * Loads the browser-decodable CRF model json asset.
+ * Resets the cached promise on network/parse failure so subsequent calls retry.
+ */
 async function loadModel(): Promise<BrowserCrfModel> {
   if (!modelPromise) {
     modelPromise = fetch("/models/khnlp-romanizer.json", { cache: "force-cache" })
       .then(async (response) => {
-        if (!response.ok) throw new Error("Romanization model could not be loaded");
-        const model = await response.json() as BrowserCrfModel;
-        if (model.format !== "romi-khnlp-crf-v1") throw new Error("Unsupported romanization model");
+        if (!response.ok) {
+          throw new Error("Romanization model could not be loaded");
+        }
+        const model = (await response.json()) as BrowserCrfModel;
+        if (model.format !== "romi-khnlp-crf-v1") {
+          throw new Error("Unsupported romanization model");
+        }
         return model;
+      })
+      .catch((error) => {
+        modelPromise = null;
+        throw error;
       });
   }
   return modelPromise;
 }
 
 export async function romanizeWithModel(rawInput: string): Promise<string> {
+  if (!rawInput || !rawInput.trim()) return "";
   return romanizeWithModelData(await loadModel(), rawInput);
 }
